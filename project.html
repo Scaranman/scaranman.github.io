@@ -129,12 +129,6 @@
             </form>
           </div>
         </div>
-        <sc-if value="{{ panelOpen }}" hint-placeholder-val="{{ false }}">
-          <div style="display:flex; flex-direction:column; align-items:center; gap:16px; padding:48px 32px; background:#fafafa">
-            <p style="margin:0; max-width:340px; font-size:15px; line-height:24px; color:#404040; text-align:center; text-wrap:pretty">The conversation moved to the corner of your screen so you can read and ask at the same time.</p>
-            <button type="button" onClick="{{ closePanel }}" style="padding:10px 16px; border:1px solid #d4d4d4; border-radius:8px; background:#fff; font-family:inherit; font-size:14px; font-weight:600; color:#171717; cursor:pointer" style-hover="background:#f5f5f5">Bring it back here</button>
-          </div>
-        </sc-if>
       </div>
     </div>
   </section>
@@ -171,8 +165,9 @@
     </div>
   </footer>
 
+  <sc-if value="{{ showFab }}" hint-placeholder-val="{{ false }}">
   <div class="chat-fab-dock" style="position:fixed; right:32px; bottom:32px; z-index:50; display:flex; flex-direction:column; align-items:flex-end; gap:16px">
-    <sc-if value="{{ panelOpen }}" hint-placeholder-val="{{ false }}">
+    <sc-if value="{{ floating }}" hint-placeholder-val="{{ false }}">
       <div style="width:380px; background:#fff; border:1px solid #e5e5e5; border-radius:20px; overflow:hidden; box-shadow:0 24px 48px -16px rgba(10,10,10,.28)">
         <div style="display:flex; align-items:center; gap:10px; padding:14px 16px; background:#69349c">
           <span style="width:9px; height:9px; border-radius:9999px; background:#22c55e"></span>
@@ -180,7 +175,6 @@
             <span style="font-size:14px; font-weight:600; line-height:18px; color:#fff">Jacob's Copilot</span>
             <span style="font-size:11px; line-height:16px; color:#c5a8e2">Context: {{ shortLabel }}</span>
           </span>
-          <button type="button" onClick="{{ returnHere }}" style="padding:5px 9px; border-radius:7px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.10); color:#fff; font-family:inherit; font-size:11px; font-weight:600; cursor:pointer" style-hover="background:rgba(255,255,255,.22)">Dock to top</button>
           <button type="button" onClick="{{ closePanel }}" aria-label="Minimize chat" style="width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:7px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.10); color:#fff; cursor:pointer" style-hover="background:rgba(255,255,255,.22)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg>
           </button>
@@ -192,6 +186,7 @@
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
     </button>
   </div>
+  </sc-if>
 </div>
 
 </x-dc>
@@ -221,7 +216,16 @@ function readProjectIdFromLocation() {
 }
 
 class Component extends DCLogic {
-  state = { panelOpen: false, registryLoaded: false };
+  state = { panelOpen: false, pastHero: false, registryLoaded: false };
+
+  onScroll = () => {
+    const card = this.heroSlotEl;
+    if (!card) return;
+    const past = card.getBoundingClientRect().bottom < 0;
+    if (past !== this.state.pastHero) this.setState({ pastHero: past });
+  };
+
+  isFloating() { return this.state.panelOpen && this.state.pastHero; }
 
   currentId() {
     const requested = readProjectIdFromLocation() || this.props.projectId || "";
@@ -234,6 +238,14 @@ class Component extends DCLogic {
     this.loadCaseStudies();
     this.wirePager();
     this.initChat();
+    const se = document.scrollingElement || document.documentElement;
+    this.scrollHost = se === document.documentElement || se === document.body ? window : se;
+    this.scrollHost.addEventListener("scroll", this.onScroll, { passive: true });
+    this.onScroll();
+  }
+
+  componentWillUnmount() {
+    if (this.scrollHost) this.scrollHost.removeEventListener("scroll", this.onScroll);
   }
 
   async loadCaseStudies() {
@@ -302,12 +314,17 @@ class Component extends DCLogic {
   placeChat() {
     const body = this.chatBodyEl;
     if (!body) return;
-    const target = this.state.panelOpen ? this.dockSlotEl : this.heroSlotEl;
+    // One chat body: in the floating panel while it is open past the hero, otherwise in the hero.
+    const floating = this.isFloating();
+    const target = floating ? this.dockSlotEl : this.heroSlotEl;
+    // Keep the hero card's height while the body is away so the page doesn't jump.
+    if (floating && this.heroSlotEl && body.parentElement === this.heroSlotEl) {
+      this.heroSlotEl.style.height = this.heroSlotEl.offsetHeight + "px";
+    }
     if (target && body.parentElement !== target) target.appendChild(body);
     const log = body.querySelector("#chatLog");
     if (log) {
-      log.style.height = this.state.panelOpen ? "300px" : "300px";
-      log.style.padding = this.state.panelOpen ? "16px" : "20px";
+      log.style.padding = floating ? "16px" : "20px";
       log.scrollTop = log.scrollHeight;
     }
   }
@@ -428,7 +445,8 @@ class Component extends DCLogic {
       prevLabel: prev ? prev.label : "",
       nextHref: next ? projectHref(next.id) : "index.html#projects",
       nextLabel: next ? next.label : "",
-      panelOpen: this.state.panelOpen,
+      floating: this.isFloating(),
+      showFab: this.state.pastHero,
       shortLabel: label,
       heroSlotRef: (el) => { this.heroSlotEl = el; },
       dockSlotRef: (el) => { this.dockSlotEl = el; this.placeChat(); },
@@ -439,17 +457,7 @@ class Component extends DCLogic {
           if (input) setTimeout(() => input.focus(), 60);
         }
       }),
-      closePanel: () => this.setState({ panelOpen: false }),
-      returnHere: () => this.setState({ panelOpen: false }, () => {
-        requestAnimationFrame(() => {
-          const card = this.heroSlotEl;
-          if (!card) return;
-          const se = document.scrollingElement || document.documentElement;
-          const target = Math.max(0, se.scrollTop + card.getBoundingClientRect().top - 140);
-          if (typeof se.scrollTo === "function") se.scrollTo({ top: target, behavior: "smooth" });
-          else se.scrollTop = target;
-        });
-      })
+      closePanel: () => this.setState({ panelOpen: false })
     };
   }
 }

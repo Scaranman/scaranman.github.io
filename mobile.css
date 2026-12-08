@@ -358,7 +358,7 @@ video[style*="width: 100%"] {
     text-align: left !important;
   }
 
-  /* Dates/meta above the card regardless of desktop left/right alternation */
+  /* Dates/meta above the card */
   .timeline-meta {
     order: 1 !important;
   }

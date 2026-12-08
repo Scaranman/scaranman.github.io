@@ -111,12 +111,6 @@
             </form>
           </div>
         </div>
-        <sc-if value="{{ docked }}" hint-placeholder-val="{{ false }}">
-          <div style="height:415px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:32px; background:#fafafa">
-            <p style="margin:0; max-width:340px; font-size:15px; line-height:24px; color:#404040; text-align:center; text-wrap:pretty">The conversation moved to the corner of your screen so you can keep browsing. Everything you've asked is still there.</p>
-            <button type="button" onClick="{{ returnHere }}" style="padding:10px 16px; border:1px solid #d4d4d4; border-radius:8px; background:#fff; font-family:inherit; font-size:14px; font-weight:600; color:#171717; cursor:pointer" style-hover="background:#f5f5f5">Bring it back here</button>
-          </div>
-        </sc-if>
       </div>
     </div>
   </section>
@@ -203,22 +197,22 @@
 
   <section id="experience" style="padding:96px 80px; background:#f5f5f5; border-top:1px solid #e5e5e5">
     <div style="max-width:1280px; margin:0 auto; display:flex; flex-direction:column; gap:64px">
-      <div style="display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center">
+      <div style="display:flex; flex-direction:column; gap:12px; align-items:flex-start">
         <h2 style="margin:0; font-size:36px; line-height:44px; font-weight:600; letter-spacing:-0.02em; color:#171717">How I got here</h2>
       </div>
 
-      <div class="timeline" style="position:relative; width:1000px; margin:0 auto; display:flex; flex-direction:column; gap:48px">
-        <div aria-hidden="true" style="position:absolute; left:499px; top:10px; bottom:10px; width:2px; background:#d4d4d4"></div>
+      <div class="timeline" style="position:relative; width:calc(50% - 12px + 44px); display:flex; flex-direction:column; gap:48px">
+        <div aria-hidden="true" style="position:absolute; left:9px; top:10px; bottom:10px; width:2px; background:#d4d4d4"></div>
         <sc-for list="{{ timeline }}" as="item">
-          <div style="display:flex; flex-direction:{{ item.direction }}; align-items:stretch; gap:40px">
-            <div style="flex:0 0 450px; display:flex; flex-direction:column; align-items:{{ item.metaAlign }}; text-align:{{ item.metaTextAlign }}">
+          <div style="position:relative; display:flex; flex-direction:column; align-items:stretch; gap:16px; padding-left:44px">
+            <div style="display:flex; flex-direction:column; align-items:flex-start; text-align:left">
               <span style="font-size:22px; line-height:30px; font-weight:600; color:#69349c">{{ item.dates }}</span>
               <span style="font-size:14px; line-height:20px; color:#404040">{{ item.location }}</span>
             </div>
-            <div style="position:relative; z-index:1; flex:0 0 20px; display:flex; justify-content:center">
+            <div style="position:absolute; left:0; top:5px; z-index:1; flex:0 0 20px; display:flex; justify-content:center">
               <span style="width:20px; height:20px; border-radius:9999px; background:#69349c; border:4px solid #f5f5f5; box-shadow:0 0 0 1px #d4d4d4"></span>
             </div>
-            <div style="flex:0 0 450px; display:flex; flex-direction:column; gap:16px; padding:24px; background:#fff; border:1px solid #e5e5e5; border-radius:16px">
+            <div style="display:flex; flex-direction:column; gap:16px; padding:24px; background:#fff; border:1px solid #e5e5e5; border-radius:16px">
               <div style="display:flex; align-items:center; gap:12px">
                 <img sc-camel-src="{{ item.logoSrc }}" alt="" style="width:{{ item.logoWidth }}px; height:36px; object-fit:contain; object-position:left center; flex-shrink:0">
                 <span style="display:flex; flex-direction:column; gap:2px">
@@ -304,7 +298,7 @@
 
   <sc-if value="{{ showFab }}" hint-placeholder-val="{{ false }}">
     <div class="chat-fab-dock" style="position:fixed; right:32px; bottom:32px; z-index:50; display:flex; flex-direction:column; align-items:flex-end; gap:16px">
-      <sc-if value="{{ docked }}" hint-placeholder-val="{{ false }}">
+      <sc-if value="{{ floating }}" hint-placeholder-val="{{ false }}">
         <div style="width:420px; background:#fff; border:1px solid #e5e5e5; border-radius:20px; overflow:hidden; box-shadow:0 24px 48px -16px rgba(10,10,10,.28)">
           <div style="display:flex; align-items:center; gap:10px; padding:14px 16px; background:#69349c">
             <span style="width:9px; height:9px; border-radius:9999px; background:#22c55e"></span>
@@ -312,7 +306,6 @@
               <span style="font-size:14px; font-weight:600; line-height:18px; color:#fff">Jacob's Copilot</span>
               <span style="font-size:11px; line-height:16px; color:#c5a8e2">Same conversation, wherever you are</span>
             </span>
-            <button type="button" onClick="{{ returnHere }}" aria-label="Move back to the top of the page" style="padding:5px 9px; border-radius:7px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.10); color:#fff; font-family:inherit; font-size:11px; font-weight:600; cursor:pointer" style-hover="background:rgba(255,255,255,.22)">Dock to top</button>
             <button type="button" onClick="{{ closeDock }}" aria-label="Minimize chat" style="width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:7px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.10); color:#fff; cursor:pointer" style-hover="background:rgba(255,255,255,.22)">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg>
             </button>
@@ -342,12 +335,14 @@ class Component extends DCLogic {
   placeChat() {
     const body = this.chatBodyEl;
     if (!body) return;
-    const target = this.state.docked ? this.dockSlotEl : this.heroSlotEl;
+    // One chat body: in the floating panel while it is open past the hero, otherwise in the hero.
+    const target = this.isFloating() ? this.dockSlotEl : this.heroSlotEl;
     if (target && body.parentElement !== target) target.appendChild(body);
-    if (this.heroSlotEl) this.heroSlotEl.style.display = this.state.docked ? "none" : "block";
     const log = body.querySelector("#chatLog");
     if (log) log.scrollTop = log.scrollHeight;
   }
+
+  isFloating() { return this.state.docked && this.state.pastHero; }
 
   componentDidUpdate() { this.placeChat(); }
 
@@ -424,8 +419,8 @@ class Component extends DCLogic {
       floatingChat: this.props.showFloatingChat ?? true,
       cards: this.state.cards,
       timeline: this.state.timeline,
-      docked: this.state.docked,
-      showFab: (this.props.showFloatingChat ?? true) && (this.state.pastHero || this.state.docked),
+      floating: this.isFloating(),
+      showFab: (this.props.showFloatingChat ?? true) && this.state.pastHero,
       heroSlotRef: (el) => { this.heroSlotEl = el; },
       dockSlotRef: (el) => { this.dockSlotEl = el; this.placeChat(); },
       chatBodyRef: (el) => { this.chatBodyEl = el; },
@@ -435,17 +430,7 @@ class Component extends DCLogic {
           if (input) setTimeout(() => input.focus(), 60);
         }
       }),
-      closeDock: () => this.setState({ docked: false }),
-      returnHere: () => this.setState({ docked: false }, () => {
-        requestAnimationFrame(() => {
-          const card = this.heroSlotEl;
-          if (!card) return;
-          const se = document.scrollingElement || document.documentElement;
-          const target = Math.max(0, se.scrollTop + card.getBoundingClientRect().top - 140);
-          if (typeof se.scrollTo === "function") se.scrollTo({ top: target, behavior: "smooth" });
-          else se.scrollTop = target;
-        });
-      })
+      closeDock: () => this.setState({ docked: false })
     };
   }
 }
