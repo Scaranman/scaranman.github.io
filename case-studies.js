@@ -42,8 +42,7 @@ export function toCards(projects) {
 }
 
 /**
- * Experience timeline rows, in `data/experience.json` order. Cards alternate
- * sides starting on the right. Each entry's `caseStudies` ids become link
+ * Experience timeline rows, in `data/experience.json` order. Each entry's `caseStudies` ids become link
  * cards built from the homepage card data; unknown ids are skipped.
  */
 export function toTimeline(entries, projects) {
@@ -57,10 +56,6 @@ export function toTimeline(entries, projects) {
     summary: e.summary || "",
     logoSrc: e.logoSrc || "",
     logoWidth: e.logoWidth || 36,
-    // DOM order is meta, marker, card; odd rows reverse it to put the card left.
-    direction: i % 2 ? "row-reverse" : "row",
-    metaAlign: i % 2 ? "flex-start" : "flex-end",
-    metaTextAlign: i % 2 ? "left" : "right",
     links: (e.caseStudies || []).map((id) => cards.get(id)).filter(Boolean)
   }));
 }

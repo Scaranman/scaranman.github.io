@@ -56,8 +56,8 @@ chat assistant's knowledge of the project, and the case study page itself.
 ## Editing the experience timeline
 
 The "How I got here" timeline on the homepage is rendered entirely from
-`entries` in `data/experience.json`, top to bottom in array order, with cards
-alternating sides automatically. No HTML needs editing.
+`entries` in `data/experience.json`, top to bottom in array order, left-aligned
+with each entry's dates above its card. No HTML needs editing.
 
 ```jsonc
 {
