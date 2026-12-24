@@ -1049,7 +1049,13 @@ export function wireChatUI({ controller }) {
       }
       if (!res.ok) {
         const msg = await res.text().catch(() => "");
-        throw new Error(`OpenAI error (${res.status}) on ${path}: ${msg || res.statusText}`);
+        const err = new Error(`OpenAI error (${res.status}) on ${path}: ${msg || res.statusText}`);
+        try {
+          err.code = JSON.parse(msg)?.error?.code || "";
+        } catch {
+          /* non-JSON error body */
+        }
+        throw err;
       }
       return await res.json();
     };
@@ -1112,16 +1118,29 @@ export function wireChatUI({ controller }) {
       return seededId;
     };
 
-    const prevId = await createSeedIfNeeded();
-    const json = await safeFetchJson("/v1/responses", {
-      method: "POST",
-      body: {
-        model: "gpt-4o-mini",
-        store: true,
-        previous_response_id: prevId,
-        input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }]
-      }
-    });
+    const askWithContext = async () => {
+      const prevId = await createSeedIfNeeded();
+      return await safeFetchJson("/v1/responses", {
+        method: "POST",
+        body: {
+          model: "gpt-4o-mini",
+          store: true,
+          previous_response_id: prevId,
+          input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }]
+        }
+      });
+    };
+
+    let json;
+    try {
+      json = await askWithContext();
+    } catch (err) {
+      // Stored responses expire on OpenAI's side while the saved id lives on in localStorage.
+      // Drop the dead id, re-seed, and retry once.
+      if (err?.code !== "previous_response_not_found") throw err;
+      localStorage.removeItem(lastResponseIdKey);
+      json = await askWithContext();
+    }
 
     const newId = String(json?.id || "");
     if (newId) setLastResponseId(newId);
