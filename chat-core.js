@@ -910,6 +910,47 @@ export function wireChatUI({ controller }) {
       .replace(/\bsk-[a-z0-9_-]{10,}\b/gi, "sk-***")
       .replace(/\bsk-proj-[a-z0-9_-]{10,}\b/gi, "sk-proj-***");
 
+  // Recent messages live in the visitor's browser and are sent with every question, so the chat
+  // never depends on a conversation stored at OpenAI (those expire).
+  const MAX_HISTORY_MESSAGES = 10;
+  const MAX_HISTORY_CHARS = 4000;
+  const chatStorageKey = (projectId, name) =>
+    `portfolioChat.responses.${projectId ? `project.${projectId}` : "portfolio"}.${name}`;
+
+  const loadChatHistory = (projectId) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(chatStorageKey(projectId, "history")) || "[]");
+      return (Array.isArray(saved) ? saved : [])
+        .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_HISTORY_CHARS) }))
+        .slice(-MAX_HISTORY_MESSAGES);
+    } catch {
+      return [];
+    }
+  };
+
+  const saveChatHistory = (projectId, messages) => {
+    try {
+      const recent = messages
+        .slice(-MAX_HISTORY_MESSAGES)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_HISTORY_CHARS) }));
+      localStorage.setItem(chatStorageKey(projectId, "history"), JSON.stringify(recent));
+      // Left over from when conversations were stored at OpenAI.
+      localStorage.removeItem(chatStorageKey(projectId, "lastResponseId"));
+    } catch {
+      /* storage unavailable: the chat still works, just without memory */
+    }
+  };
+
+  const clearChatHistory = (projectId) => {
+    try {
+      localStorage.removeItem(chatStorageKey(projectId, "history"));
+      localStorage.removeItem(chatStorageKey(projectId, "lastResponseId"));
+    } catch {
+      /* ignore */
+    }
+  };
+
   const callOpenAI = async ({ prompt, projects, contextProjectId }) => {
     const contextProject = contextProjectId ? projects.find((p) => p.id === contextProjectId) : null;
 
@@ -931,12 +972,15 @@ export function wireChatUI({ controller }) {
     }));
 
     const isProjectScopedChat = Boolean(contextProject);
+    const history = loadChatHistory(contextProjectId);
 
     /** @type {{ path: string; pageTitle: string; text: string }[]} */
     let sitePages = [];
     if (!isProjectScopedChat) {
       const sitePagesAll = await loadSitePagesCorpus();
-      sitePages = pickRelevantSitePages(sitePagesAll, prompt, { limit: 5, maxChars: 52000 });
+      // Include the previous question so follow-ups ("tell me more") still find the right pages.
+      const previousQuestion = history.filter((m) => m.role === "user").pop()?.content || "";
+      sitePages = pickRelevantSitePages(sitePagesAll, `${previousQuestion} ${prompt}`.trim(), { limit: 5, maxChars: 52000 });
     }
 
     let homeContext = collectHomeContextFromDoc(document);
@@ -1049,29 +1093,10 @@ export function wireChatUI({ controller }) {
       }
       if (!res.ok) {
         const msg = await res.text().catch(() => "");
-        const err = new Error(`OpenAI error (${res.status}) on ${path}: ${msg || res.statusText}`);
-        try {
-          err.code = JSON.parse(msg)?.error?.code || "";
-        } catch {
-          /* non-JSON error body */
-        }
-        throw err;
+        throw new Error(`OpenAI error (${res.status}) on ${path}: ${msg || res.statusText}`);
       }
       return await res.json();
     };
-
-    // Responses API: keep state server-side using store:true + previous_response_id.
-    // We seed the conversation once with your site JSON, then only send user questions after.
-    const storageKeyBase = contextProject
-      ? `portfolioChat.responses.project.${contextProject.id}`
-      : "portfolioChat.responses.portfolio";
-    const lastResponseIdKey = `${storageKeyBase}.lastResponseId`;
-
-    const getLastResponseId = () => {
-      const id = localStorage.getItem(lastResponseIdKey);
-      return id && /^resp_[a-zA-Z0-9_-]+$/.test(id) ? id : "";
-    };
-    const setLastResponseId = (id) => localStorage.setItem(lastResponseIdKey, id);
 
     const parseResponseText = (json) => {
       const outputText =
@@ -1087,67 +1112,23 @@ export function wireChatUI({ controller }) {
       return outputText;
     };
 
-    const createSeedIfNeeded = async () => {
-      const existing = getLastResponseId();
-      if (existing) return existing;
-
-      const seedText = [
-        system,
-        "",
-        "Site knowledge (JSON):",
-        JSON.stringify(data),
-        "",
-        "Reply with: Ready."
-      ].join("\n");
-
-      const seeded = await safeFetchJson("/v1/responses", {
-        method: "POST",
-        body: {
-          model: "gpt-4o-mini",
-          store: true,
-          input: [
-            { role: "system", content: [{ type: "input_text", text: "You are a helpful portfolio assistant." }] },
-            { role: "user", content: [{ type: "input_text", text: seedText }] }
-          ]
-        }
-      });
-
-      const seededId = String(seeded?.id || "");
-      if (!seededId) throw new Error("OpenAI returned no response id.");
-      setLastResponseId(seededId);
-      return seededId;
-    };
-
-    const askWithContext = async () => {
-      const prevId = await createSeedIfNeeded();
-      return await safeFetchJson("/v1/responses", {
-        method: "POST",
-        body: {
-          model: "gpt-4o-mini",
-          store: true,
-          previous_response_id: prevId,
-          input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }]
-        }
-      });
-    };
-
-    let json;
-    try {
-      json = await askWithContext();
-    } catch (err) {
-      // Stored responses expire on OpenAI's side while the saved id lives on in localStorage.
-      // Drop the dead id, re-seed, and retry once.
-      if (err?.code !== "previous_response_not_found") throw err;
-      localStorage.removeItem(lastResponseIdKey);
-      json = await askWithContext();
-    }
-
-    const newId = String(json?.id || "");
-    if (newId) setLastResponseId(newId);
+    const json = await safeFetchJson("/v1/responses", {
+      method: "POST",
+      body: {
+        model: "gpt-4o-mini",
+        store: false,
+        input: [
+          { role: "system", content: `${system}\n\nSite knowledge (JSON):\n${JSON.stringify(data)}` },
+          ...history,
+          { role: "user", content: prompt }
+        ]
+      }
+    });
 
     const out = parseResponseText(json);
-    if (out) return out;
-    throw new Error("OpenAI returned no output text.");
+    if (!out) throw new Error("OpenAI returned no output text.");
+    saveChatHistory(contextProjectId, [...history, { role: "user", content: prompt }, { role: "assistant", content: out }]);
+    return out;
   };
 
   const pushMsg = (role, text, { className } = {}) => {
@@ -1250,15 +1231,7 @@ export function wireChatUI({ controller }) {
     const msg = controller.reset();
     pushMsg("bot", msg.text);
 
-    // Also clear any persisted assistant thread so the next message re-seeds context.
-    try {
-      const keyBase = controller.__contextProjectId
-        ? `portfolioChat.responses.project.${controller.__contextProjectId}`
-        : "portfolioChat.responses.portfolio";
-      localStorage.removeItem(`${keyBase}.lastResponseId`);
-    } catch {
-      /* ignore */
-    }
+    clearChatHistory(controller.__contextProjectId);
   });
 
   for (const chip of Array.from(document.querySelectorAll(".chip[data-prompt]"))) {
